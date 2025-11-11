@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure Patient Record Sharing (Blockchain Demo)</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.1/dist/ethers.umd.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f9f9fb;
+      margin: 0;
+      padding: 20px;
+      color: #222;
+    }
+    h2 { color: #333; }
+    button {
+      padding: 8px 14px;
+      border: none;
+      background-color: #4a90e2;
+      color: white;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    input {
+      padding: 6px;
+      margin: 4px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      width: 250px;
+    }
+    .section {
+      background: white;
+      border-radius: 10px;
+      padding: 15px;
+      margin: 20px 0;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+    .output {
+      background: #f1f1f1;
+      padding: 10px;
+      border-radius: 5px;
+      margin-top: 10px;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>🏥 Secure Patient Record Sharing System</h1>
+  <p><b>Network:</b> Ensure MetaMask is on the same testnet as your contract (Sepolia recommended).</p>
+
+  <button onclick="connectWallet()">🔗 Connect MetaMask</button>
+  <p id="wallet">Wallet: Not connected</p>
+
+  <!-- Admin Section -->
+  <div class="section">
+    <h2>1️⃣ Admin Actions</h2>
+    <input id="hospitalAddr" placeholder="Hospital address" />
+    <button onclick="addHospital()">Add Hospital</button><br />
+
+    <input id="doctorAddr" placeholder="Doctor address" />
+    <button onclick="addDoctor()">Add Doctor</button><br />
+
+    <input id="patientAddr" placeholder="Patient address" />
+    <button onclick="addPatient()">Add Patient</button><br />
+  </div>
+
+  <!-- Hospital Section -->
+  <div class="section">
+    <h2>2️⃣ Hospital Upload Record</h2>
+    <input id="patientForRecord" placeholder="Patient address" />
+    <input id="recordDetails" placeholder="Record details (e.g. Blood Report)" />
+    <button onclick="uploadRecord()">Upload Record</button>
+  </div>
+
+  <!-- Patient Section -->
+  <div class="section">
+    <h2>3️⃣ Patient Consent Management</h2>
+    <input id="doctorForConsent" placeholder="Doctor address" />
+    <button onclick="grantConsent()">Grant Access</button>
+    <button onclick="revokeConsent()">Revoke Access</button>
+  </div>
+
+  <!-- Doctor Section -->
+  <div class="section">
+    <h2>4️⃣ Doctor Access</h2>
+    <input id="recordAccessID" placeholder="Record ID" />
+    <button onclick="requestAccess()">Request Access</button>
+  </div>
+
+  <!-- Record View -->
+  <div class="section">
+    <h2>5️⃣ View Patient Records</h2>
+    <input id="viewPatientAddr" placeholder="Patient address" />
+    <button onclick="getRecords()">Get Records</button>
+  </div>
+
+  <div class="section">
+    <h2>🧾 Output Log</h2>
+    <div id="output" class="output"></div>
+  </div>
+
+  <script>
+    // 🚀 Replace this with your deployed contract address
+    const CONTRACT_ADDRESS = "YOUR CONTRACT ADDRESS";
+
+    const ABI = [
+      {
+        "inputs": [
+          {"internalType":"address","name":"_patient","type":"address"},
+          {"internalType":"string","name":"_details","type":"string"}
+        ],
+        "name":"addPatientRecord",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      },
+      {
+        "inputs": [
+          {"internalType":"address","name":"_doctor","type":"address"},
+          {"internalType":"bool","name":"_allowed","type":"bool"}
+        ],
+        "name":"setConsent",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      },
+      {
+        "inputs": [
+          {"internalType":"uint256","name":"_recordID","type":"uint256"}
+        ],
+        "name":"requestAccess",
+        "outputs": [
+          {"internalType":"string","name":"","type":"string"}
+        ],
+        "stateMutability":"view",
+        "type":"function"
+      },
+      {
+        "inputs": [
+          {"internalType":"address","name":"_patient","type":"address"}
+        ],
+        "name":"getPatientRecords",
+        "outputs": [
+          {"internalType":"uint256[]","name":"","type":"uint256[]"}
+        ],
+        "stateMutability":"view",
+        "type":"function"
+      },
+      {
+        "inputs":[{"internalType":"uint256","name":"","type":"uint256"}],
+        "name":"records",
+        "outputs":[
+          {"internalType":"uint256","name":"recordID","type":"uint256"},
+          {"internalType":"address","name":"patient","type":"address"},
+          {"internalType":"address","name":"uploader","type":"address"},
+          {"internalType":"string","name":"recordDetails","type":"string"},
+          {"internalType":"uint256","name":"timestamp","type":"uint256"}
+        ],
+        "stateMutability":"view",
+        "type":"function"
+      },
+      {
+        "inputs": [{"internalType":"address","name":"_addr","type":"address"}],
+        "name":"addHospital",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      },
+      {
+        "inputs": [{"internalType":"address","name":"_addr","type":"address"}],
+        "name":"addDoctor",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      },
+      {
+        "inputs": [{"internalType":"address","name":"_addr","type":"address"}],
+        "name":"addPatient",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      }
+    ];
+
+    let provider, signer, contract;
+
+    async function connectWallet() {
+      if (typeof window.ethereum !== 'undefined') {
+        await window.ethereum.request({ method: "eth_requestAccounts" });
+        provider = new ethers.BrowserProvider(window.ethereum);
+        signer = await provider.getSigner();
+        const addr = await signer.getAddress();
+        document.getElementById("wallet").innerText = "Wallet: " + addr;
+
+        contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+        log("✅ Connected to contract at " + CONTRACT_ADDRESS);
+      } else {
+        alert("MetaMask not found. Please install it.");
+      }
+    }
+
+    async function addHospital() {
+      const addr = document.getElementById("hospitalAddr").value;
+      const tx = await contract.addHospital(addr);
+      log("Adding hospital... TX: " + tx.hash);
+      await tx.wait();
+      log("✅ Hospital added: " + addr);
+    }
+
+    async function addDoctor() {
+      const addr = document.getElementById("doctorAddr").value;
+      const tx = await contract.addDoctor(addr);
+      log("Adding doctor... TX: " + tx.hash);
+      await tx.wait();
+      log("✅ Doctor added: " + addr);
+    }
+
+    async function addPatient() {
+      const addr = document.getElementById("patientAddr").value;
+      const tx = await contract.addPatient(addr);
+      log("Adding patient... TX: " + tx.hash);
+      await tx.wait();
+      log("✅ Patient added: " + addr);
+    }
+
+    async function uploadRecord() {
+      const patient = document.getElementById("patientForRecord").value;
+      const details = document.getElementById("recordDetails").value;
+      const tx = await contract.addPatientRecord(patient, details);
+      log("Uploading record... TX: " + tx.hash);
+      await tx.wait();
+      log("✅ Record uploaded for patient " + patient);
+    }
+
+    async function grantConsent() {
+      const doc = document.getElementById("doctorForConsent").value;
+      const tx = await contract.setConsent(doc, true);
+      log("Granting access... TX: " + tx.hash);
+      await tx.wait();
+      log("✅ Access granted to doctor " + doc);
+    }
+
+    async function revokeConsent() {
+      const doc = document.getElementById("doctorForConsent").value;
+      const tx = await contract.setConsent(doc, false);
+      log("Revoking access... TX: " + tx.hash);
+      await tx.wait();
+      log("❌ Access revoked for doctor " + doc);
+    }
+
+    async function requestAccess() {
+      const recordId = document.getElementById("recordAccessID").value;
+      try {
+        const details = await contract.requestAccess(recordId);
+        log("✅ Access granted. Record details:\n" + details);
+      } catch (err) {
+        log("❌ Access denied or error: " + err.message);
+      }
+    }
+
+    async function getRecords() {
+      const patient = document.getElementById("viewPatientAddr").value;
+      try {
+        const recordIDs = await contract.getPatientRecords(patient);
+        log("📋 Patient has " + recordIDs.length + " record(s):");
+        for (const id of recordIDs) {
+          const record = await contract.records(id);
+          log(
+            `ID: ${record.recordID}\nUploader: ${record.uploader}\nDetails: ${record.recordDetails}\nTime: ${new Date(record.timestamp * 1000).toLocaleString()}\n`
+          );
+        }
+      } catch (err) {
+        log("❌ Error fetching records: " + err.message);
+      }
+    }
+
+    function log(msg) {
+      const out = document.getElementById("output");
+      out.textContent += msg + "\n";
+      out.scrollTop = out.scrollHeight;
+    }
+  </script>
+</body>
+</html>
